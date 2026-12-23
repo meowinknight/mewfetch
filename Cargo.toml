@@ -1,0 +1,18 @@
+[package]
+name = "mewfetch"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+description = "A good-looking system fetch with a spinning logo"
+repository = "https://github.com/meowinknight/mewfetch"
+readme = "README.md"
+keywords = ["fetch", "system", "cli", "terminal"]
+categories = ["command-line-utilities"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
