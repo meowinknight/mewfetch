@@ -1,4 +1,5 @@
 //! The ASCII logo: text with ${c1}..${c9} colour markers, from the config folder or built in.
+use crate::accent::Accent;
 use crate::distros::{Choice, Distro};
 use crate::flags::Pride;
 use crate::paint::{Depth, Rgb, hex};
@@ -13,6 +14,7 @@ pub const CONFIG: &str = include_str!("../assets/config");
 pub struct Config {
     pub colors: [Option<Rgb>; 10],
     pub flag: Pride,
+    pub accent: Accent,
     pub spin: Spin,
     pub spin_style: Style,
     /// Seconds per turn.
@@ -28,6 +30,7 @@ impl Default for Config {
         Config {
             colors: [None; 10],
             flag: Pride::default(),
+            accent: Accent::Flag,
             spin: Spin::Off,
             spin_style: Style::Turn,
             spin_time: 4.0,
@@ -95,6 +98,7 @@ impl Config {
         match key {
             "logo" => self.logo = Choice::parse(value)?,
             "flag" => self.flag = Pride::parse(value)?,
+            "accent" => self.accent = Accent::parse(value)?,
             "spin" => self.spin = Spin::parse(value)?,
             "spin-style" => self.spin_style = Style::parse(value)?,
             "spin-time" => self.spin_time = value.parse().ok().filter(|t| spin::TIMES.contains(t))?,
@@ -197,7 +201,7 @@ mod tests {
         assert!(parse_config(CONFIG, &mut c).is_empty());
         assert_eq!((c.logo, c.spin, c.spin_time, c.spin_depth), (Choice::Auto, Spin::Off, 4.0, 3));
         assert_eq!(c.rows, rows::all());
-        for key in ["logo", "flag", "spin", "spin-style", "spin-time", "spin-depth", "rows", "c1"] {
+        for key in ["logo", "flag", "accent", "spin", "spin-style", "spin-time", "spin-depth", "rows", "c1"] {
             assert!(CONFIG.lines().any(|l| l.starts_with(&format!("{key} = "))), "{key}");
         }
         for (key, value) in [("spin-style", "x"), ("spin-time", "0"), ("spin-time", "NaN"), ("spin-depth", "11"), ("rows", "x"), ("x", "1")] {

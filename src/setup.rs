@@ -44,6 +44,10 @@ pub fn run(d: Depth) -> io::Result<()> {
             break pride;
         }
     };
+    println!("\nColours of the labels and bars: flag, amber or your own, such as #ff0000 #ffffff.");
+    let accent = config.accent.to_string();
+    let Some(accent) = ask_setting(&mut config, "accent", "Colours", &accent)? else { return cancelled() };
+
     println!("\nSpin the logo? on (until a key is pressed), a number of turns, or off.");
     let spin = loop {
         let Some(answer) = ask(&format!("Spin [{}]: ", config.spin))? else { return cancelled() };
@@ -57,7 +61,7 @@ pub fn run(d: Depth) -> io::Result<()> {
             },
         }
     };
-    let mut settings = vec![("logo", choice.name().to_string()), ("flag", pride.to_string()), ("spin", spin.to_string())];
+    let mut settings = vec![("logo", choice.name().to_string()), ("flag", pride.to_string()), ("accent", accent), ("spin", spin.to_string())];
     if spin != Spin::Off {
         println!();
         let style = config.spin_style.name().to_string();

@@ -116,7 +116,7 @@ impl fmt::Display for Pride {
 impl Flag {
     /// The stripes, with the dark ones lifted so they show on a dark terminal.
     pub fn colors(&self) -> Vec<Rgb> {
-        self.stripes.iter().map(|&v| lift(((v >> 16) as u8, (v >> 8) as u8, v as u8))).collect()
+        self.stripes.iter().map(|&v| lift(((v >> 16) as u8, (v >> 8) as u8, v as u8), 0.36)).collect()
     }
 }
 
@@ -131,10 +131,10 @@ fn luma((r, g, b): Rgb) -> f32 {
     (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32) / 255.0
 }
 
-fn lift(c: Rgb) -> Rgb {
-    const MIN: f32 = 0.36;
+/// The colour, made lighter if it is darker than this (0 to 1).
+pub fn lift(c: Rgb, min: f32) -> Rgb {
     let l = luma(c);
-    if l < MIN { mix(c, (255, 255, 255), (MIN - l) / (1.0 - l)) } else { c }
+    if l < min { mix(c, (255, 255, 255), (min - l) / (1.0 - l)) } else { c }
 }
 
 #[cfg(test)]

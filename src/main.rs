@@ -1,3 +1,4 @@
+mod accent;
 mod distros;
 mod flags;
 mod info;
@@ -8,6 +9,7 @@ mod setup;
 mod spin;
 mod sys;
 
+use accent::Gradient;
 use distros::Choice;
 use flags::{Flag, Pride};
 use info::Usage;
@@ -30,6 +32,8 @@ Options:
       --flag NAME  Logo and title in the colours of a pride flag, 'random' or 'none'.
                    Several: 'trans, lesbian'. Your own: 'name: #ff0000 #ffffff'
       --flags      List the flags
+      --accent COLOURS
+                   Labels and bars: 'flag', 'amber' or your own, such as '#ff0000 #ffffff'
       --spin [N]   Spin the logo until a key is pressed, or for N turns; 'off' keeps it still
       --spin-style STYLE
                    turn, swing or tumble
@@ -82,7 +86,7 @@ fn main() {
                 }));
             }
             "-c" | "--config" => setup = true,
-            a if ["--spin-style", "--spin-time", "--spin-depth", "--rows"].contains(&a.split('=').next().unwrap_or(a)) => {
+            a if ["--accent", "--spin-style", "--spin-time", "--spin-depth", "--rows"].contains(&a.split('=').next().unwrap_or(a)) => {
                 let (key, value) = match a.split_once('=') {
                     Some((key, value)) => (key, value.to_string()),
                     None => (a, args.next().unwrap_or_default()),
@@ -159,8 +163,11 @@ fn main() {
     let title = if stripes.is_empty() { vec![AMBER, YELLOW, CREAM] } else { stripes.concat() };
 
     let columns = sys::columns().unwrap_or(usize::MAX);
+    let accent = config.accent.gradient(&stripes);
     let live = || text(depth, &title, &config.rows, &flags);
-    let text = live();
+    let paint = |lines: &[Line], shift: f32| paint(lines, depth, &accent, shift);
+    let lines = live();
+    let text = paint(&lines, 0.0);
     let width = text.iter().map(|l| visible_width(l)).max().unwrap_or(0);
     // In a window too narrow for both, the text wins.
     let logo = (logo && depth != Depth::None)
@@ -197,7 +204,7 @@ fn main() {
     if let Some(logo) = logo.filter(|_| interactive) {
         let (flags, config) = (&stripes[..], &config);
         let scene = Scene { logo: &logo, depth, flags, config, rows, art_top, text_top, left: size + GAP };
-        spin::run(&scene, text, live);
+        spin::run(&scene, lines, live, paint);
     }
 }
 
@@ -223,7 +230,31 @@ fn logo_arg(name: Option<&str>) -> Choice {
     })
 }
 
-fn text(d: Depth, title_colors: &[Rgb], rows: &Rows, flags: &[Flag]) -> Vec<String> {
+/// A line of text whose label and bar get their colours later, as those can move.
+#[derive(Clone)]
+enum Line {
+    Text(String),
+    Row(&'static str, String),
+    /// How full, and the numbers behind the bar.
+    Bar(&'static str, f32, String),
+}
+
+fn paint(lines: &[Line], d: Depth, accent: &Gradient, shift: f32) -> Vec<String> {
+    let color = |line, column| accent.at(line, column, lines.len(), shift);
+    let label = |line, name: &str| {
+        d.cells(format!("{name:<LABEL_WIDTH$}").chars().enumerate().map(|(x, ch)| (ch, Some(color(line, x)))))
+    };
+    let one = |(y, line): (usize, &Line)| match line {
+        Line::Text(text) => text.clone(),
+        Line::Row(name, value) => label(y, name) + value,
+        Line::Bar(name, ratio, numbers) => {
+            label(y, name) + &d.bar(*ratio, BAR_WIDTH, |x| color(y, LABEL_WIDTH + x)) + numbers
+        }
+    };
+    lines.iter().enumerate().map(one).collect()
+}
+
+fn text(d: Depth, title_colors: &[Rgb], rows: &Rows, flags: &[Flag]) -> Vec<Line> {
     let wanted = |name: &str| rows.iter().flatten().any(|r| *r == name);
     // The package database is the only slow source, so it gets its own thread.
     let mut packages = wanted("packages").then(|| thread::spawn(info::packages));
@@ -235,19 +266,18 @@ fn text(d: Depth, title_colors: &[Rgb], rows: &Rows, flags: &[Flag]) -> Vec<Stri
     if let Some(up) = info::uptime() {
         subtitle += &format!(" · up {up}");
     }
-    let mut lines = vec![d.bold(&d.gradient(title_colors, &title)), d.fg(GREY, &subtitle)];
+    let mut lines = vec![Line::Text(d.bold(&d.gradient(title_colors, &title))), Line::Text(d.fg(GREY, &subtitle))];
 
-    let label = |name: &str| d.fg(AMBER, &format!("{name:<LABEL_WIDTH$}"));
     let warm = |text: String, temp: Option<u32>| match temp {
         Some(t) => text + &d.fg(GREY, &format!(" · {t}°C")),
         None => text,
     };
-    let bar = |usage: Option<&Usage>| {
+    let bar = |name, usage: Option<&Usage>| {
         let u = usage.filter(|u| u.total > 0)?;
         let numbers = format!("  {} / {} GiB", gib(u.used), gib(u.total));
-        Some(d.bar(u.used as f32 / u.total as f32, BAR_WIDTH) + &d.fg(GREY, &numbers))
+        Some(Line::Bar(name, u.used as f32 / u.total as f32, d.fg(GREY, &numbers)))
     };
-    let mut row = |name: &str| {
+    let mut row = |name: &'static str| {
         let value = match name {
             "kernel" => info::kernel(),
             "packages" => packages.take().and_then(|p| p.join().ok().flatten()).map(|(all, source)| match source {
@@ -259,24 +289,24 @@ fn text(d: Depth, title_colors: &[Rgb], rows: &Rows, flags: &[Flag]) -> Vec<Stri
             "shell" => shell.clone(),
             "pride" => {
                 let names: Vec<_> = flags.iter().map(|f| &*f.name).collect();
-                return (!names.is_empty()).then(|| label("pride:") + &names.join(", "));
+                return (!names.is_empty()).then(|| Line::Row("pride:", names.join(", ")));
             }
             "board" => info::board(),
             "cpu" => info::cpu().map(|(name, temp)| warm(name, temp)),
             "gpu" => gpu.as_ref().map(|g| warm(g.name.clone(), g.temp)),
             "display" => info::display(),
-            "memory" => bar(info::memory().as_ref()),
-            "vram" => bar(gpu.as_ref().and_then(|g| g.vram.as_ref())),
-            "disk" => bar(info::disk().as_ref()),
-            "palette" => return (d != Depth::None).then(|| d.palette()),
+            "memory" => return bar(name, info::memory().as_ref()),
+            "vram" => return bar(name, gpu.as_ref().and_then(|g| g.vram.as_ref())),
+            "disk" => return bar(name, info::disk().as_ref()),
+            "palette" => return (d != Depth::None).then(|| Line::Text(d.palette())),
             _ => None,
         };
-        value.map(|v| label(name) + &v)
+        value.map(|v| Line::Row(name, v))
     };
     for group in rows {
         let group: Vec<_> = group.iter().filter_map(|name| row(name)).collect();
         if !group.is_empty() {
-            lines.push(String::new());
+            lines.push(Line::Text(String::new()));
             lines.extend(group);
         }
     }

@@ -92,8 +92,8 @@ impl Depth {
         (0..8).map(|c| format!("\x1b[{}m●\x1b[39m ", if c == 0 { 90 } else { 30 + c })).collect()
     }
 
-    /// A bar in half-cell steps. It turns red as it nears full.
-    pub fn bar(self, ratio: f32, width: usize) -> String {
+    /// A bar in half-cell steps, with a colour for each cell. It turns red as it nears full.
+    pub fn bar(self, ratio: f32, width: usize, color: impl Fn(usize) -> Rgb) -> String {
         let ratio = ratio.clamp(0.0, 1.0);
         let mut halves = (ratio * width as f32 * 2.0).round() as usize;
         if ratio > 0.0 {
@@ -106,8 +106,7 @@ impl Depth {
         let danger = (ratio - 0.75) / 0.2;
         (0..width)
             .map(|i| {
-                let t = i as f32 / (width - 1).max(1) as f32;
-                let c = mix(mix(AMBER, YELLOW, t), RED, danger);
+                let c = mix(color(i), RED, danger);
                 match halves.saturating_sub(i * 2) {
                     0 => self.fg(TRACK, "━"),
                     1 => self.fg(c, "╸"),
@@ -125,7 +124,7 @@ mod tests {
     #[test]
     fn plain_bars_keep_their_width() {
         for r in [0.0, 0.001, 0.5, 0.99, 1.0, 7.0] {
-            assert_eq!(Depth::None.bar(r, 20).len(), 22);
+            assert_eq!(Depth::None.bar(r, 20, |_| RED).len(), 22);
         }
     }
 

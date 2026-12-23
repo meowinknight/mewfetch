@@ -2,7 +2,7 @@
 
 A system fetch that is meant to look good, with a logo that spins.
 
-<img src="assets/demo.gif" width="800" alt="mewfetch showing system information next to a spinning logo, with the nonbinary flag on one side and the transgender flag on the other">
+<img src="assets/demo.gif" width="800" alt="mewfetch showing system information next to a spinning logo, with the nonbinary flag on one side and the agender flag on the other">
 
 - **Spinning logos:** any logo turns, swings or tumbles in place as a solid object, while the numbers next
   to it stay up to date.
@@ -42,6 +42,7 @@ mewfetch --rows 'cpu, gpu / memory' # only these rows
 | `--logos` | List the logos |
 | `--flag NAME` | Pride flags for the logo and title, `random` or `none` |
 | `--flags` | List the flags |
+| `--accent COLOURS` | Colours of the labels and bars: `flag`, `amber` or your own |
 | `--spin [N]` | Spin until a key is pressed, or for `N` turns; `off` keeps it still |
 | `--spin-style STYLE` | `turn`, `swing` or `tumble` |
 | `--spin-time SECONDS` | Time for one turn |
@@ -63,6 +64,7 @@ file, and every line in it is optional. These are the [defaults](assets/config):
 ```ini
 logo = auto
 flag = none
+accent = flag
 spin = off
 spin-style = turn
 spin-time = 4
@@ -78,6 +80,7 @@ c3 = #fcc81e
 |---|---|
 | `logo` | `auto` for the system you run, `random` for a new one each time, `default` for your own `logo.txt`, or a name from `--logos` |
 | `flag` | `none`, `random`, a name from `--flags` or your own colours, see [Flags](#flags) |
+| `accent` | colours of the labels and bars: `flag`, `amber` or your own, such as `#ff0000 #ffffff` |
 | `spin` | `on` (until a key is pressed), a number of turns, or `off` |
 | `spin-style` | `turn` (around), `swing` (from side to side) or `tumble` (head over heels) |
 | `spin-time` | seconds for one turn, 0.5 to 60 |
@@ -118,6 +121,9 @@ one each time it comes around. A logo that swings or stands still shows them sid
 Your own flag is a list of stripes from top to bottom. The name before the `:` is what the `pride:` row
 says; without one it says "custom".
 
+The labels and bars take the flag's colours too, and those drift down the rows while the logo spins.
+`accent = amber` keeps them amber.
+
 ### Spinning
 
 With `spin = on` the logo turns until you press a key. The key is not lost: just start typing your next
@@ -146,7 +152,7 @@ VRAM is only known for cards whose driver reports it in `/sys`, such as AMD's.
 |---|---|
 | What a row shows | `text()` in `src/main.rs` |
 | How it is read | `src/info.rs` |
-| Accent colours | the top of `src/paint.rs` |
+| Colours of labels and bars | `src/accent.rs` |
 | Flags | `src/flags.rs` |
 | The spinning | `src/spin.rs` |
 | The defaults | `assets/config` |

@@ -1,7 +1,7 @@
 //! The spinning logo: the ASCII art as a solid a few characters thick, turning around its middle.
 use crate::logo::{Config, Logo, Row};
 use crate::paint::{Depth, GREY, Rgb, mix};
-use crate::{sys, visible_width};
+use crate::{Line, sys, visible_width};
 use std::f32::consts::TAU;
 use std::fmt;
 use std::io::{self, Write};
@@ -88,9 +88,18 @@ pub struct Scene<'a> {
     pub left: usize,
 }
 
+/// Turns of the logo while the colours of the labels go once all the way down.
+const TURNS_PER_SHIFT: f64 = 2.0;
+
 /// Spins the logo until it is done, then leaves it facing front. Meanwhile `live` is asked for
-/// the text once a second.
-pub fn run(s: &Scene, mut text: Vec<String>, live: impl Fn() -> Vec<String>) {
+/// the text once a second, and `paint` colours it for how far the colours have moved.
+pub fn run(
+    s: &Scene,
+    mut lines: Vec<Line>,
+    live: impl Fn() -> Vec<Line>,
+    paint: impl Fn(&[Line], f32) -> Vec<String>,
+) {
+    let mut text = paint(&lines, 0.0);
     let (spin, style, d) = (s.config.spin, s.config.spin_style, s.depth);
     let width = |lines: &[String]| s.left + lines.iter().map(|l| visible_width(l)).max().unwrap_or(0);
     let up = s.rows + 1;
@@ -133,16 +142,17 @@ pub fn run(s: &Scene, mut text: Vec<String>, live: impl Fn() -> Vec<String>) {
         if matches!(spin, Spin::Turns(n) if turns >= n as f64) {
             break;
         }
-        let mut changed = vec![];
         if refreshed.elapsed() >= REFRESH {
             refreshed = Instant::now();
             let new = live();
             // A row that came or went would move the others.
-            if new.len() == text.len() && fits(width(&new)) {
-                changed = new.iter().zip(&text).map(|(new, old)| (new != old).then(|| new.clone())).collect();
-                text = new;
+            if new.len() == lines.len() && fits(width(&paint(&new, 0.0))) {
+                lines = new;
             }
         }
+        let new = paint(&lines, (turns / TURNS_PER_SHIFT).fract() as f32);
+        let changed: Vec<_> = new.iter().zip(&text).map(|(new, old)| (new != old).then(|| new.clone())).collect();
+        text = new;
         // Once lines have wrapped there is no telling where the logo is.
         resized = !fits(width(&text));
         let angle = match style {

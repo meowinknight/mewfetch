@@ -7,6 +7,9 @@ logo = auto
 # Pride flag for the logo and title: none, random or a name from mewfetch --flags.
 # Several: trans, lesbian. Your own, with or without a name: cat: #ff0000 #ffffff #0000ff
 flag = none
+# Labels and bars: flag (amber without one), amber or your own colours such as #ff0000 #ffffff.
+# They move while the logo spins.
+accent = flag
 
 # on (until a key is pressed), a number of turns, or off
 spin = off
