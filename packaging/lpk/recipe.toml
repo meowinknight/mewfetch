@@ -1,6 +1,6 @@
 # For lpk, the package manager of my LFS system: lpk build packaging/lpk
 name = "mewfetch"
-version = "0.2.0"
+version = "0.3.0"
 about = "A good-looking system fetch with a spinning logo"
 website = "https://github.com/meowinknight/mewfetch"
 license = ["GPL-3.0-or-later"]
@@ -17,4 +17,4 @@ install -Dm644 assets/config "$pkgdir/usr/share/doc/mewfetch/config"
 
 [[source]]
 url = "https://github.com/meowinknight/mewfetch/archive/refs/tags/v{version}.tar.gz"
-sha256 = "2df04a4af79ba8e1534837b10da17494b9f0d8599174e710dc4326cbd6f97d30"
+sha256 = "38dd2c9b39654699dfb54a082add7be97865a4e37b1dec6e37c0287bc26ecfd1"
