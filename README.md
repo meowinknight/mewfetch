@@ -90,7 +90,7 @@ c3 = #fcc81e
 
 ### Logos
 
-<img src="assets/logos.svg" alt="The Arch logo, the Debian logo in trans flag colours, and the Gentoo logo">
+<img src="assets/logos.svg" alt="The Arch logo, the Debian logo in trans flag colours, and the Gentoo logo shared by the nonbinary and lesbian flags">
 
 Upper case, spaces, `-` and `_` make no difference in names. Many logos also have a small version, such
 as `arch_small`. To find one, use `mewfetch --logos | grep -i ubuntu`, or type part of a name in `--config`.
@@ -125,6 +125,8 @@ The labels and bars take the flag's colours too, and those drift down the rows w
 `accent = amber` keeps them amber.
 
 ### Spinning
+
+<img src="assets/styles.gif" width="800" alt="Three logos: one turns around, one swings from side to side, one tumbles head over heels and changes flag">
 
 With `spin = on` the logo turns until you press a key. The key is not lost: just start typing your next
 command. If you run mewfetch when your shell starts, use a number instead, so the prompt comes by itself.
