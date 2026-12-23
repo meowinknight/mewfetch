@@ -1,0 +1,20 @@
+# For lpk, the package manager of my LFS system: lpk build packaging/lpk
+name = "mewfetch"
+version = "0.2.0"
+about = "A good-looking system fetch with a spinning logo"
+website = "https://github.com/meowinknight/mewfetch"
+license = ["GPL-3.0-or-later"]
+needs = ["glibc", "gcc-libs"]
+needs_to_build = ["rust"]
+build = "cargo build --release --locked --offline"
+test = "cargo test --release --locked --offline"
+install = '''
+install -Dm755 target/release/mewfetch "$pkgdir/usr/bin/mewfetch"
+install -Dm644 LICENSE "$pkgdir/usr/share/licenses/mewfetch/LICENSE"
+install -Dm644 assets/distros.LICENSE "$pkgdir/usr/share/licenses/mewfetch/distros.LICENSE"
+install -Dm644 assets/config "$pkgdir/usr/share/doc/mewfetch/config"
+'''
+
+[[source]]
+url = "https://github.com/meowinknight/mewfetch/archive/refs/tags/v{version}.tar.gz"
+sha256 = "2df04a4af79ba8e1534837b10da17494b9f0d8599174e710dc4326cbd6f97d30"
