@@ -1,6 +1,13 @@
 //! Colours and the usage bars.
 pub type Rgb = (u8, u8, u8);
 
+/// "#rrggbb"
+pub fn hex(text: &str) -> Option<Rgb> {
+    let digits = text.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let v = u32::from_str_radix(digits, 16).ok()?;
+    Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Depth {
     None,
@@ -46,6 +53,18 @@ impl Depth {
 
     pub fn fg(self, c: Rgb, text: &str) -> String {
         if self == Depth::None { text.into() } else { format!("{}{text}\x1b[39m", self.code(c)) }
+    }
+
+    /// Characters with a colour each; None is the terminal's own. Neighbours share one colour code.
+    pub fn cells(self, cells: impl Iterator<Item = (char, Option<Rgb>)>) -> String {
+        let mut runs: Vec<(Option<Rgb>, String)> = vec![];
+        for (ch, color) in cells {
+            match runs.last_mut() {
+                Some((c, text)) if *c == color => text.push(ch),
+                _ => runs.push((color, ch.into())),
+            }
+        }
+        runs.into_iter().map(|(c, text)| c.map_or(text.clone(), |c| self.fg(c, &text))).collect()
     }
 
     pub fn bold(self, text: &str) -> String {

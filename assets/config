@@ -1,21 +1,24 @@
 # mewfetch settings. Every line is optional; these are the defaults.
 # Each has an option of the same name for a single run, and mewfetch --config asks for them.
 
-# auto (this system's logo), default (your own logo.txt) or a name from mewfetch --logos
+# auto (this system's logo), random, default (your own logo.txt) or a name from mewfetch --logos
 logo = auto
 
-# Pride flag for the logo and title: none or a name from mewfetch --flags
+# Pride flag for the logo and title: none, random or a name from mewfetch --flags.
+# Several: trans, lesbian. Your own, with or without a name: cat: #ff0000 #ffffff #0000ff
 flag = none
 
 # on (until a key is pressed), a number of turns, or off
 spin = off
+# turn, swing (from side to side) or tumble (head over heels)
+spin-style = turn
 # Seconds for one turn, 0.5 to 60
 spin-time = 4
 # Thickness of the spinning logo in characters, 1 to 10
 spin-depth = 3
 
 # Rows of text in this order, with an empty line for each /
-rows = kernel, packages, desktop, terminal, shell / board, cpu, gpu, display / memory, vram, disk / palette
+rows = kernel, packages, desktop, terminal, shell, pride / board, cpu, gpu, display / memory, vram, disk / palette
 
 # Colours for ${c1} to ${c9} in logo.txt, as #rrggbb
 c1 = #ffffff

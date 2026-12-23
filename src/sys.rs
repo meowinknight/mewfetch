@@ -1,6 +1,8 @@
 //! The few libc calls we need, declared by hand. 64-bit Linux only.
+use std::collections::hash_map::RandomState;
 use std::ffi::{CString, c_char, c_int, c_ulong, c_void};
 use std::fs::File;
+use std::hash::{BuildHasher, Hasher};
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -12,6 +14,11 @@ unsafe extern "C" {
     fn tcsetattr(fd: c_int, when: c_int, t: *const Termios) -> c_int;
     fn poll(fds: *mut PollFd, count: c_ulong, ms: c_int) -> c_int;
     fn signal(sig: c_int, handler: usize) -> usize;
+}
+
+/// A random number below `end`. The hasher's keys come from the kernel.
+pub fn random(end: usize) -> usize {
+    (RandomState::new().build_hasher().finish() % end.max(1) as u64) as usize
 }
 
 /// Width of the terminal on stdout, if it is one.

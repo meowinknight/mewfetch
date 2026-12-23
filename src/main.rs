@@ -9,11 +9,11 @@ mod spin;
 mod sys;
 
 use distros::Choice;
-use flags::Flag;
+use flags::{Flag, Pride};
 use info::Usage;
 use paint::{AMBER, CREAM, Depth, GREY, Rgb, YELLOW};
 use rows::Rows;
-use spin::Spin;
+use spin::{Scene, Spin, Style};
 use std::io::{IsTerminal, Write};
 use std::{env, process, thread};
 
@@ -24,11 +24,15 @@ Usage: mewfetch [OPTIONS]
 
 Options:
   -c, --config     Choose all of these and save them; also asked on the first start
-      --logo NAME  Logo of a distribution, 'auto' for this one, 'default' for your own logo.txt
+      --logo NAME  Logo of a distribution, 'auto' for this one, 'random',
+                   or 'default' for your own logo.txt
       --logos      List the logos
-      --flag NAME  Logo and title in the colours of a pride flag, or 'none'
+      --flag NAME  Logo and title in the colours of a pride flag, 'random' or 'none'.
+                   Several: 'trans, lesbian'. Your own: 'name: #ff0000 #ffffff'
       --flags      List the flags
       --spin [N]   Spin the logo until a key is pressed, or for N turns; 'off' keeps it still
+      --spin-style STYLE
+                   turn, swing or tumble
       --spin-time SECONDS
                    Time for one turn
       --spin-depth N
@@ -48,7 +52,7 @@ const GAP: usize = 2;
 
 fn main() {
     let (mut logo, mut color, mut plain) = (true, false, false);
-    let (mut flag, mut list): (Option<Option<&Flag>>, bool) = (None, false);
+    let (mut flag, mut list): (Option<Pride>, bool) = (None, false);
     let mut setup = false;
     let mut spin = None;
     let (mut distro, mut list_logos): (Option<Choice>, bool) = (None, false);
@@ -78,7 +82,7 @@ fn main() {
                 }));
             }
             "-c" | "--config" => setup = true,
-            a if ["--spin-time", "--spin-depth", "--rows"].contains(&a.split('=').next().unwrap_or(a)) => {
+            a if ["--spin-style", "--spin-time", "--spin-depth", "--rows"].contains(&a.split('=').next().unwrap_or(a)) => {
                 let (key, value) = match a.split_once('=') {
                     Some((key, value)) => (key, value.to_string()),
                     None => (a, args.next().unwrap_or_default()),
@@ -150,16 +154,27 @@ fn main() {
     for (key, value) in others {
         config.set(&key, &value);
     }
-    let stripes = config.flag.map(Flag::colors);
+    let flags = config.flag.flags();
+    let stripes: Vec<_> = flags.iter().map(Flag::colors).collect();
+    let title = if stripes.is_empty() { vec![AMBER, YELLOW, CREAM] } else { stripes.concat() };
 
     let columns = sys::columns().unwrap_or(usize::MAX);
-    let text = text(depth, stripes.as_deref().unwrap_or(&[AMBER, YELLOW, CREAM]), &config.rows);
+    let live = || text(depth, &title, &config.rows, &flags);
+    let text = live();
     let width = text.iter().map(|l| visible_width(l)).max().unwrap_or(0);
     // In a window too narrow for both, the text wins.
     let logo = (logo && depth != Depth::None)
-        .then(|| logo::load(config.logo.distro(), config.colors))
-        .filter(|l| l.width + GAP + width <= columns);
-    let (art, size) = logo.as_ref().map_or((vec![], 0), |l| (l.paint(depth, stripes.as_deref()), l.width));
+        .then(|| {
+            // Some logos are huge, so a random one gets a few tries to fit.
+            let tries = if config.logo == Choice::Random { 50 } else { 1 };
+            let mut logos = (0..tries).map(|_| logo::load(config.logo.distro(), config.colors));
+            logos.find(|l| l.width + GAP + width <= columns)
+        })
+        .flatten();
+    // A logo that turns around shows one flag at a time.
+    let turning = interactive && config.spin != Spin::Off && config.spin_style != Style::Swing;
+    let front = if turning { &stripes[..stripes.len().min(1)] } else { &stripes[..] };
+    let (art, size) = logo.as_ref().map_or((vec![], 0), |l| (l.paint(depth, front), l.width));
 
     let mut out = String::from("\n");
     let rows = text.len().max(art.len());
@@ -180,20 +195,17 @@ fn main() {
     let _ = std::io::stdout().write_all(out.as_bytes());
 
     if let Some(logo) = logo.filter(|_| interactive) {
-        // From the line below the last blank one up to the logo's first.
-        let up = rows - art_top + 1;
-        spin::run(&logo, depth, stripes.as_deref(), &config, up, size + GAP + width);
+        let (flags, config) = (&stripes[..], &config);
+        let scene = Scene { logo: &logo, depth, flags, config, rows, art_top, text_top, left: size + GAP };
+        spin::run(&scene, text, live);
     }
 }
 
-/// The flag named on the command line; 'none' turns off the one in the config.
-fn flag_arg(name: Option<&str>) -> Option<&'static Flag> {
-    let name = name.unwrap_or("");
-    if name == "none" {
-        return None;
-    }
-    flags::find(name).or_else(|| {
-        eprintln!("mewfetch: unknown flag '{name}' (see --flags)");
+/// The flags named on the command line; 'none' turns off those in the config.
+fn flag_arg(text: Option<&str>) -> Pride {
+    let text = text.unwrap_or("");
+    Pride::parse(text).unwrap_or_else(|| {
+        eprintln!("mewfetch: unknown flag '{text}' (see --flags)");
         process::exit(2)
     })
 }
@@ -211,7 +223,7 @@ fn logo_arg(name: Option<&str>) -> Choice {
     })
 }
 
-fn text(d: Depth, title_colors: &[Rgb], rows: &Rows) -> Vec<String> {
+fn text(d: Depth, title_colors: &[Rgb], rows: &Rows, flags: &[Flag]) -> Vec<String> {
     let wanted = |name: &str| rows.iter().flatten().any(|r| *r == name);
     // The package database is the only slow source, so it gets its own thread.
     let mut packages = wanted("packages").then(|| thread::spawn(info::packages));
@@ -245,6 +257,10 @@ fn text(d: Depth, title_colors: &[Rgb], rows: &Rows) -> Vec<String> {
             "desktop" => info::desktop(),
             "terminal" => terminal.clone(),
             "shell" => shell.clone(),
+            "pride" => {
+                let names: Vec<_> = flags.iter().map(|f| &*f.name).collect();
+                return (!names.is_empty()).then(|| label("pride:") + &names.join(", "));
+            }
             "board" => info::board(),
             "cpu" => info::cpu().map(|(name, temp)| warm(name, temp)),
             "gpu" => gpu.as_ref().map(|g| warm(g.name.clone(), g.temp)),

@@ -1,11 +1,11 @@
 //! Which rows of text are shown: groups of names, with an empty line between groups.
 pub type Rows = Vec<Vec<&'static str>>;
 
-const NAMES: [&str; 13] = [
-    "kernel", "packages", "desktop", "terminal", "shell", "board", "cpu", "gpu", "display", "memory", "vram", "disk",
+const NAMES: [&str; 14] = [
+    "kernel", "packages", "desktop", "terminal", "shell", "pride", "board", "cpu", "gpu", "display", "memory", "vram", "disk",
     "palette",
 ];
-const ALL: &str = "kernel, packages, desktop, terminal, shell / board, cpu, gpu, display / memory, vram, disk / palette";
+const ALL: &str = "kernel, packages, desktop, terminal, shell, pride / board, cpu, gpu, display / memory, vram, disk / palette";
 
 /// "kernel, cpu / memory", or "all". None if a name is unknown or there are none.
 pub fn parse(text: &str) -> Option<Rows> {

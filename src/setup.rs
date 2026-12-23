@@ -1,6 +1,6 @@
 //! The questions asked by --config and on the first start.
 use crate::distros::{self, Choice};
-use crate::flags::{self, FLAGS, Flag};
+use crate::flags::{FLAGS, Flag, Pride};
 use crate::logo::{self, Config, Logo};
 use crate::paint::Depth;
 use crate::rows;
@@ -29,21 +29,19 @@ pub fn run(d: Depth) -> io::Result<()> {
     for (i, f) in FLAGS.iter().enumerate() {
         println!("{}", format!("{:>4}  {:<13}{}", i + 1, f.name, f.swatch(d)).trim_end());
     }
-
-    let current = config.flag.map_or("none", |f| f.name);
-    println!("\nCurrent: {current}");
+    println!("\nA number or name, several with commas between them, or random.");
+    println!("Your own colours work too: name: #ff0000 #ffffff #0000ff");
     let art = logo::load(choice.distro(), config.colors);
-    let flag = loop {
-        let Some(answer) = ask("\nNumber or name [0]: ")? else { return cancelled() };
-        let Some(flag) = choose(&answer) else {
+    let pride = loop {
+        let Some(answer) = ask(&format!("\nFlag [{}]: ", config.flag))? else { return cancelled() };
+        let Some(pride) = (if answer.is_empty() { Some(config.flag.clone()) } else { choose(&answer) }) else {
             println!("There is no flag '{answer}'.");
             continue;
         };
-        show(&art, d, flag);
-        let name = flag.map_or("none", |f| f.name);
-        let Some(answer) = ask(&format!("\nUse {name}? [Y/n]: "))? else { return cancelled() };
+        show(&art, d, &pride);
+        let Some(answer) = ask(&format!("\nUse {pride}? [Y/n]: "))? else { return cancelled() };
         if matches!(answer.to_lowercase().as_str(), "" | "y" | "yes") {
-            break name;
+            break pride;
         }
     };
     println!("\nSpin the logo? on (until a key is pressed), a number of turns, or off.");
@@ -59,11 +57,13 @@ pub fn run(d: Depth) -> io::Result<()> {
             },
         }
     };
-    let mut settings = vec![("logo", choice.name().to_string()), ("flag", flag.to_string()), ("spin", spin.to_string())];
+    let mut settings = vec![("logo", choice.name().to_string()), ("flag", pride.to_string()), ("spin", spin.to_string())];
     if spin != Spin::Off {
         println!();
+        let style = config.spin_style.name().to_string();
         let (time, depth) = (config.spin_time.to_string(), config.spin_depth.to_string());
         for (key, question, now) in [
+            ("spin-style", "How? turn, swing or tumble", style),
             ("spin-time", "Seconds for one turn, 0.5 to 60", time),
             ("spin-depth", "Thickness in characters, 1 to 10", depth),
         ] {
@@ -100,7 +100,7 @@ fn ask_setting(config: &mut Config, key: &str, question: &str, now: &str) -> io:
 
 /// The chosen logo; None at the end of input.
 fn ask_logo(d: Depth, config: &Config) -> io::Result<Option<Choice>> {
-    println!("\nWhich logo? 'auto' is this system's, 'default' is your own logo.txt.");
+    println!("\nWhich logo? 'auto' is this system's, 'default' your own logo.txt, 'random' a new one each time.");
     println!("There are {} more: type a name or a part of one to search, or ? to list them.", distros::all().count());
     loop {
         let Some(answer) = ask(&format!("\nLogo [{}]: ", config.logo.name()))? else { return Ok(None) };
@@ -122,7 +122,7 @@ fn ask_logo(d: Depth, config: &Config) -> io::Result<Option<Choice>> {
                 }
             },
         };
-        show(&logo::load(choice.distro(), config.colors), d, None);
+        show(&logo::load(choice.distro(), config.colors), d, &Pride::default());
         let Some(answer) = ask(&format!("\nUse {}? [Y/n]: ", choice.name()))? else { return Ok(None) };
         if matches!(answer.to_lowercase().as_str(), "" | "y" | "yes") {
             return Ok(Some(choice));
@@ -131,10 +131,10 @@ fn ask_logo(d: Depth, config: &Config) -> io::Result<Option<Choice>> {
 }
 
 /// Prints the logo, if the window is wide enough for it.
-fn show(art: &Logo, d: Depth, flag: Option<&Flag>) {
+fn show(art: &Logo, d: Depth, pride: &Pride) {
     if d != Depth::None && sys::columns().is_none_or(|c| art.width <= c) {
         println!();
-        for line in art.paint(d, flag.map(Flag::colors).as_deref()) {
+        for line in art.paint(d, &pride.flags().iter().map(Flag::colors).collect::<Vec<_>>()) {
             println!("{line}");
         }
     }
@@ -153,15 +153,14 @@ fn ask(question: &str) -> io::Result<Option<String>> {
     Ok((io::stdin().read_line(&mut line)? > 0).then(|| line.trim().to_string()))
 }
 
-/// A number from the list or a name; nothing means 0. None if there is no such flag.
-fn choose(answer: &str) -> Option<Option<&'static Flag>> {
-    match answer {
-        "" | "0" | "none" => Some(None),
-        _ => match answer.parse::<usize>() {
-            Ok(n) => FLAGS.get(n.checked_sub(1)?).map(Some),
-            Err(_) => flags::find(answer).map(Some),
-        },
-    }
+/// Like the config file, but numbers from the list work too.
+fn choose(answer: &str) -> Option<Pride> {
+    let name = |item: &str| match item.trim().parse::<usize>() {
+        Ok(0) => Some("none".to_string()),
+        Ok(n) => FLAGS.get(n - 1).map(|f| f.name.to_string()),
+        Err(_) => Some(item.to_string()),
+    };
+    Pride::parse(&answer.split(',').map(name).collect::<Option<Vec<_>>>()?.join(","))
 }
 
 fn save(path: &PathBuf, text: &str) -> io::Result<()> {
@@ -205,11 +204,11 @@ mod tests {
 
     #[test]
     fn answers() {
-        let name = |a| choose(a).map(|f| f.map(|f| f.name));
-        assert_eq!(name(""), Some(None));
-        assert_eq!(name("0"), Some(None));
-        assert_eq!(name("1"), Some(Some("rainbow")));
-        assert_eq!(name("enby"), Some(Some("nonbinary")));
+        let name = |a| choose(a).map(|p| p.to_string());
+        assert_eq!(name("0").unwrap(), "none");
+        assert_eq!(name("1").unwrap(), "rainbow");
+        assert_eq!(name("enby, 2").unwrap(), "nonbinary, transgender");
+        assert_eq!(name("cat: #ff0000 #ffffff").unwrap(), "cat: #ff0000 #ffffff");
         assert_eq!(name("99"), None);
         assert_eq!(name("nope"), None);
     }

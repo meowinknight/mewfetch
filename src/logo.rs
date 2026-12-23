@@ -1,9 +1,9 @@
 //! The ASCII logo: text with ${c1}..${c9} colour markers, from the config folder or built in.
 use crate::distros::{Choice, Distro};
-use crate::flags::{self, Flag};
-use crate::paint::{Depth, Rgb};
+use crate::flags::Pride;
+use crate::paint::{Depth, Rgb, hex};
 use crate::rows::{self, Rows};
-use crate::spin::{self, Spin};
+use crate::spin::{self, Spin, Style};
 use std::path::PathBuf;
 use std::{env, fs, io};
 
@@ -12,8 +12,9 @@ pub const CONFIG: &str = include_str!("../assets/config");
 
 pub struct Config {
     pub colors: [Option<Rgb>; 10],
-    pub flag: Option<&'static Flag>,
+    pub flag: Pride,
     pub spin: Spin,
+    pub spin_style: Style,
     /// Seconds per turn.
     pub spin_time: f32,
     /// In characters.
@@ -26,8 +27,9 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             colors: [None; 10],
-            flag: None,
+            flag: Pride::default(),
             spin: Spin::Off,
+            spin_style: Style::Turn,
             spin_time: 4.0,
             spin_depth: 3,
             logo: Choice::Own,
@@ -35,6 +37,9 @@ impl Default for Config {
         }
     }
 }
+
+/// One row of the art: a character and its colour, or air.
+pub type Row = Vec<Option<(char, Option<Rgb>)>>;
 
 pub struct Logo {
     pub width: usize,
@@ -89,16 +94,15 @@ impl Config {
         let value = value.trim();
         match key {
             "logo" => self.logo = Choice::parse(value)?,
-            "flag" => self.flag = if value == "none" { None } else { Some(flags::find(value)?) },
+            "flag" => self.flag = Pride::parse(value)?,
             "spin" => self.spin = Spin::parse(value)?,
+            "spin-style" => self.spin_style = Style::parse(value)?,
             "spin-time" => self.spin_time = value.parse().ok().filter(|t| spin::TIMES.contains(t))?,
             "spin-depth" => self.spin_depth = value.parse().ok().filter(|t| spin::DEPTHS.contains(t))?,
             "rows" => self.rows = rows::parse(value)?,
             _ => {
                 let n: usize = key.strip_prefix('c')?.parse().ok().filter(|n| (1..=9).contains(n))?;
-                let hex = value.strip_prefix('#').filter(|h| h.len() == 6)?;
-                let v = u32::from_str_radix(hex, 16).ok()?;
-                self.colors[n] = Some(((v >> 16) as u8, (v >> 8) as u8, v as u8));
+                self.colors[n] = Some(hex(value)?);
             }
         }
         Some(())
@@ -139,38 +143,31 @@ fn line_width(line: &[(usize, String)]) -> usize {
 }
 
 impl Logo {
-    /// Every character with its colour, None for spaces. Rows are as long as their text.
-    pub fn cells(&self, stripes: Option<&[Rgb]>) -> Vec<Vec<Option<(char, Option<Rgb>)>>> {
+    /// Every character with its colour, None for spaces, all rows equally long.
+    /// Flags replace all of the logo's own colours; several of them share it side by side.
+    pub fn cells(&self, flags: &[Vec<Rgb>]) -> Vec<Row> {
         self.lines
             .iter()
             .enumerate()
-            .map(|(row, line)| {
-                let color = |c: usize| self.stripe(row, stripes).or(self.colors[c]);
-                line.iter()
-                    .flat_map(|(c, s)| s.chars().map(move |ch| (ch != ' ').then(|| (ch, color(*c)))))
-                    .collect()
-            })
-            .collect()
-    }
-
-    fn stripe(&self, row: usize, stripes: Option<&[Rgb]>) -> Option<Rgb> {
-        stripes.map(|s| s[row * s.len() / self.lines.len()])
-    }
-
-    /// The lines in colour, all padded to the same width. Stripes replace all of the logo's own colours.
-    pub fn paint(&self, d: Depth, stripes: Option<&[Rgb]>) -> Vec<String> {
-        self.lines
-            .iter()
-            .enumerate()
-            .map(|(row, line)| {
-                let color = |c: usize| self.stripe(row, stripes).or(self.colors[c]);
-                let text: String = line
-                    .iter()
-                    .map(|(c, s)| color(*c).map_or_else(|| s.clone(), |rgb| d.fg(rgb, s)))
+            .map(|(y, line)| {
+                let chars = line.iter().flat_map(|(c, s)| s.chars().map(move |ch| (ch, *c)));
+                let mut row: Row = chars
+                    .enumerate()
+                    .map(|(x, (ch, c))| {
+                        let stripes = flags.get(x * flags.len() / self.width);
+                        let color = stripes.map(|s| s[y * s.len() / self.lines.len()]).or(self.colors[c]);
+                        (ch != ' ').then_some((ch, color))
+                    })
                     .collect();
-                text + &" ".repeat(self.width - line_width(line))
+                row.resize(self.width, None);
+                row
             })
             .collect()
+    }
+
+    /// The lines in colour, all padded to the same width.
+    pub fn paint(&self, d: Depth, flags: &[Vec<Rgb>]) -> Vec<String> {
+        self.cells(flags).iter().map(|row| d.cells(row.iter().map(|c| c.unwrap_or((' ', None))))).collect()
     }
 }
 
@@ -190,7 +187,7 @@ mod tests {
         let mut c = Config::default();
         let bad = parse_config("# hi\nc1 = #ff8000\nc0 = #000000\nc2 = red\nflag = enby\nflag = x\n", &mut c);
         assert_eq!(c.colors[1], Some((255, 128, 0)));
-        assert_eq!(c.flag.unwrap().name, "nonbinary");
+        assert_eq!(c.flag.to_string(), "nonbinary");
         assert_eq!(bad, ["c0 = #000000", "c2 = red", "flag = x"]);
     }
 
@@ -200,10 +197,10 @@ mod tests {
         assert!(parse_config(CONFIG, &mut c).is_empty());
         assert_eq!((c.logo, c.spin, c.spin_time, c.spin_depth), (Choice::Auto, Spin::Off, 4.0, 3));
         assert_eq!(c.rows, rows::all());
-        for key in ["logo", "flag", "spin", "spin-time", "spin-depth", "rows", "c1"] {
+        for key in ["logo", "flag", "spin", "spin-style", "spin-time", "spin-depth", "rows", "c1"] {
             assert!(CONFIG.lines().any(|l| l.starts_with(&format!("{key} = "))), "{key}");
         }
-        for (key, value) in [("spin-time", "0"), ("spin-time", "NaN"), ("spin-depth", "11"), ("rows", "x"), ("x", "1")] {
+        for (key, value) in [("spin-style", "x"), ("spin-time", "0"), ("spin-time", "NaN"), ("spin-depth", "11"), ("rows", "x"), ("x", "1")] {
             assert_eq!(c.set(key, value), None, "{key} = {value}");
         }
     }
@@ -215,7 +212,9 @@ mod tests {
         colors[1] = Some((255, 255, 255));
         let logo = Logo { width: 4, lines: parse_art("${c2}aaa${c1}b\n${c2}aaa${c1}b"), colors };
         let d = Depth::True;
-        let want = [red, blue].map(|c| d.fg(c, "aaa") + &d.fg(c, "b"));
-        assert_eq!(logo.paint(d, Some(&[red, blue])), want);
+        assert_eq!(logo.paint(d, &[vec![red, blue]]), [red, blue].map(|c| d.fg(c, "aaab")));
+        // Two flags: one on each half.
+        let half = |c, e| d.fg(c, "aa") + &d.fg(e, "ab");
+        assert_eq!(logo.paint(d, &[vec![red, blue], vec![blue, red]]), [half(red, blue), half(blue, red)]);
     }
 }

@@ -1,14 +1,18 @@
 //! Pride flags, as stripes from top to bottom. A repeated colour is a wider stripe.
-use crate::paint::{Depth, Rgb, mix};
+use crate::paint::{Depth, Rgb, hex, mix};
+use crate::sys;
+use std::borrow::Cow;
+use std::fmt;
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct Flag {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     aliases: &'static [&'static str],
-    stripes: &'static [u32],
+    stripes: Cow<'static, [u32]>,
 }
 
 const fn flag(name: &'static str, aliases: &'static [&'static str], stripes: &'static [u32]) -> Flag {
-    Flag { name, aliases, stripes }
+    Flag { name: Cow::Borrowed(name), aliases, stripes: Cow::Borrowed(stripes) }
 }
 
 pub const FLAGS: &[Flag] = &[
@@ -33,6 +37,80 @@ pub const FLAGS: &[Flag] = &[
 pub fn find(name: &str) -> Option<&'static Flag> {
     let name = name.trim().to_lowercase();
     FLAGS.iter().find(|f| f.name == name || f.aliases.contains(&name.as_str()))
+}
+
+/// Colours of the user's own: "#rrggbb #rrggbb", with "name: " before them if it has one.
+fn own(text: &str) -> Option<Flag> {
+    let (name, colors) = text.split_once(':').unwrap_or(("", text));
+    let code = |c| hex(c).map(|(r, g, b)| u32::from_be_bytes([0, r, g, b]));
+    let mut stripes: Vec<u32> = colors.split_whitespace().map(code).collect::<Option<_>>()?;
+    if stripes.len() == 1 {
+        stripes.push(stripes[0]);
+    }
+    let name = if name.trim().is_empty() { OWN } else { name.trim() };
+    (!stripes.is_empty()).then(|| Flag { name: name.to_string().into(), aliases: &[], stripes: stripes.into() })
+}
+
+/// What a flag without a name is called.
+const OWN: &str = "custom";
+
+/// The flags asked for, which may be none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pride(Vec<Item>);
+
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    Random,
+    Flag(Flag),
+}
+
+impl Pride {
+    /// "none", or with commas between them: names, "random" and colours.
+    pub fn parse(text: &str) -> Option<Pride> {
+        if text.trim() == "none" {
+            return Some(Pride::default());
+        }
+        let item = |t: &str| match t.trim() {
+            "random" => Some(Item::Random),
+            t if t.contains('#') => own(t).map(Item::Flag),
+            t => find(t).cloned().map(Item::Flag),
+        };
+        text.split(',').map(item).collect::<Option<_>>().map(Pride)
+    }
+
+    /// Picks the random ones, different from the others while there are enough.
+    pub fn flags(&self) -> Vec<Flag> {
+        let mut out: Vec<Flag> = vec![];
+        for item in &self.0 {
+            out.push(match item {
+                Item::Flag(f) => f.clone(),
+                Item::Random => {
+                    let taken = |f: &&Flag| out.contains(f) || self.0.contains(&Item::Flag((*f).clone()));
+                    let left: Vec<_> = FLAGS.iter().filter(|f| !taken(f)).collect();
+                    let from = if left.is_empty() { FLAGS.iter().collect() } else { left };
+                    from[sys::random(from.len())].clone()
+                }
+            });
+        }
+        out
+    }
+}
+
+/// As written in the config file.
+impl fmt::Display for Pride {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let item = |i: &Item| match i {
+            Item::Random => "random".to_string(),
+            Item::Flag(f) if FLAGS.contains(f) => f.name.to_string(),
+            Item::Flag(f) => {
+                let colors: Vec<_> = f.stripes.iter().map(|c| format!("#{c:06x}")).collect();
+                let name = if f.name == OWN { String::new() } else { format!("{}: ", f.name) };
+                name + &colors.join(" ")
+            }
+        };
+        let text = self.0.iter().map(item).collect::<Vec<_>>().join(", ");
+        f.write_str(if text.is_empty() { "none" } else { &text })
+    }
 }
 
 impl Flag {
@@ -68,10 +146,32 @@ mod tests {
         assert_eq!(find("Enby").unwrap().name, "nonbinary");
         assert!(find("nope").is_none());
         for f in FLAGS {
-            for n in f.aliases.iter().chain([&f.name]) {
+            for n in f.aliases.iter().copied().chain([&*f.name]) {
                 assert_eq!(find(n).unwrap().name, f.name);
             }
         }
+    }
+
+    #[test]
+    fn several_flags_and_own_ones() {
+        let text = |t| Pride::parse(t).map(|p| p.to_string());
+        assert_eq!(text("enby,  lesbian").unwrap(), "nonbinary, lesbian");
+        assert_eq!(text("none").unwrap(), "none");
+        assert_eq!(text("cat: #FF0000 #00ff00, random, #0000ff #ffffff").unwrap(), "cat: #ff0000 #00ff00, random, #0000ff #ffffff");
+        for bad in ["", "enby, nope", "enby,", "#ff000", "x: #gg0000", "cat:", "cat #ff0000"] {
+            assert_eq!(text(bad), None, "{bad}");
+        }
+        let flags = Pride::parse("#ff0000, cat: #ffffff #ff0000").unwrap().flags();
+        assert_eq!((&*flags[0].name, flags[0].colors().len(), &*flags[1].name), ("custom", 2, "cat"));
+    }
+
+    #[test]
+    fn random_flags_differ() {
+        for _ in 0..50 {
+            let f = Pride::parse("random, trans, random").unwrap().flags();
+            assert!(f[0] != f[1] && f[1] != f[2] && f[0] != f[2]);
+        }
+        assert_eq!(Pride::parse(&["random"; 20].join(",")).unwrap().flags().len(), 20);
     }
 
     #[test]

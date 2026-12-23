@@ -2,6 +2,7 @@
 //! assets/distros.txt is made by tools/distros.py, which describes the format.
 use crate::info;
 use crate::paint::Rgb;
+use crate::sys;
 
 const LOGOS: &str = include_str!("../assets/distros.txt");
 const START: &str = "%logo ";
@@ -51,6 +52,8 @@ pub enum Choice {
     Own,
     /// That of the running system.
     Auto,
+    /// A different one each time.
+    Random,
     Of(Distro),
 }
 
@@ -59,6 +62,7 @@ impl Choice {
         match name.trim() {
             "default" => Some(Choice::Own),
             "auto" => Some(Choice::Auto),
+            "random" => Some(Choice::Random),
             name => find(name).map(Choice::Of),
         }
     }
@@ -68,6 +72,7 @@ impl Choice {
         match self {
             Choice::Own => "default",
             Choice::Auto => "auto",
+            Choice::Random => "random",
             Choice::Of(d) => d.name(),
         }
     }
@@ -77,6 +82,7 @@ impl Choice {
         match self {
             Choice::Own => None,
             Choice::Auto => info::os_ids().iter().find_map(|id| find(id)),
+            Choice::Random => all().nth(sys::random(all().count())),
             Choice::Of(d) => Some(d),
         }
     }
@@ -135,8 +141,8 @@ mod tests {
         assert_eq!(find("LFS"), find("LinuxFromScratch"));
         assert_eq!(find("nope"), None);
         // Taken by the option itself, for logo.txt.
-        assert_eq!((find("default"), find("auto")), (None, None));
-        for name in ["default", "auto", "Arch_small"] {
+        assert_eq!((find("default"), find("auto"), find("random")), (None, None, None));
+        for name in ["default", "auto", "random", "Arch_small"] {
             assert!(Choice::parse(name).unwrap().name().eq_ignore_ascii_case(name));
         }
         let d = Distro { header: "ff8000 - 0000ff | x", art: "" };
